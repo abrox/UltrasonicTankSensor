@@ -30,7 +30,7 @@ uint read_level_callback() {
   }
   // Log the reading for debugging purposes.
   ESP_LOGD("DS1603L", "got: %d mm statU: %d", level,sensor.getStatus());
-  ESP_LOGD ("DS1603L", "data buff: 0x%X raw byte: %d, count: %d %d", sensor.serialData, sensor.raw, sensor.count, sensor.count2);
+  ESP_LOGD ("DS1603L", "Buffer: 0x%X", sensor.serialData);
   
   return level;
 }
@@ -51,8 +51,7 @@ void setup() {
 
 
                     
-  //sensorSerial.begin(9600);                         // Sensor transmits its data at 9600 bps.
-  sensorSerial.begin(15200, 9600, 16, 17); 
+  sensorSerial.begin(9600, SERIAL_8N1, 16, 17); 
   sensor.begin(); 
   // Read the sensor every 5 seconds
   unsigned int read_interval = 2000;
