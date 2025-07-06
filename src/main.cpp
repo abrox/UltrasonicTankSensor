@@ -1,109 +1,84 @@
-#include <Arduino.h>
-
-#include "sensesp_app.h"
-#include "signalk/signalk_output.h"
-#include "transforms/linear.h"
-#include "transforms/moving_average.h"
-#include <sensesp_app_builder.h>
-#include "ultrasonic_level.h"
-
-#define TX_PIN D4
-#define RX_PIN D3
-
-//#define SERIAL_DEBUG_DISABLED
 
 
-// SensESP builds upon the ReactESP framework. Every ReactESP application
-// defines an "app" object vs defining a "main()" method.
-ReactESP app([]() {
+#include <memory>
+#include <HardwareSerial.h>
 
-// Some initialization boilerplate when in debug mode...
-#ifndef SERIAL_DEBUG_DISABLED
-  SetupSerialDebug(115200);
-#endif
+#include "sensesp.h"
+
+#include "sensesp/sensors/sensor.h"
+#include "sensesp/signalk/signalk_output.h"
+#include "sensesp/system/lambda_consumer.h"
+#include "sensesp_app_builder.h"
+
+#include "DS1603L.h"
+
+using namespace sensesp;
+
+// The setup function performs one-time application initialization.
+// Use the global Serial2 object provided by the ESP32 Arduino core
 
 
+HardwareSerial sensorSerial(2);  // Use Serial2 for the sensor connection.
+DS1603L sensor(&sensorSerial);
 
-  // Create the global SensESPApp() object.
-  // sensesp_app = new SensESPApp();
+uint read_level_callback() { 
+  auto level =  0;
+  if ( 1) {
+    level =sensor.readSensor();;  // Return the water level in mm.
+  } else {
+    level= 0;  // Return 0 if no valid reading was received.
+  }
+  // Log the reading for debugging purposes.
+  ESP_LOGD("DS1603L", "got: %d mm statU: %d", level,sensor.getStatus());
+  ESP_LOGD ("DS1603L", "data buff: 0x%X raw byte: %d, count: %d %d", sensor.serialData, sensor.raw, sensor.count, sensor.count2);
+  
+  return level;
+}
+void setup() {
+  SetupLogging(ESP_LOG_DEBUG);
 
+  // Construct the global SensESPApp() object
   SensESPAppBuilder builder;
+  sensesp_app = (&builder)
+                    // Set a custom hostname for the app.
+                    ->set_hostname("my-tank-sensor")
+                    // Optionally, hard-code the WiFi and Signal K server
+                    // settings. This is normally not needed.
+                    //->set_wifi_client("My WiFi SSID", "my_wifi_password")
+                    //->set_wifi_access_point("My AP SSID", "my_ap_password")
+                    //->set_sk_server("192.168.10.3", 80)
+                    ->get_app();
 
 
-  sensesp_app = builder.set_standard_sensors(ALL)
-            ->set_hostname("freshwaterport")
-            ->set_sk_server("10.10.10.1", 3000) // Don't specify server address or port
-            ->set_wifi("SSID", "Password")
-            ->get_app(); 
+                    
+  //sensorSerial.begin(9600);                         // Sensor transmits its data at 9600 bps.
+  sensorSerial.begin(15200, 9600, 16, 17); 
+  sensor.begin(); 
+  // Read the sensor every 5 seconds
+  unsigned int read_interval = 2000;
+  auto ds1603l_sensor = std::make_shared<RepeatSensor<uint16_t>>(
+      read_interval, read_level_callback);
+  // Connect the sensor to Signal K output. This will publish the
+  // sensor value to the Signal K server every time it changes.
+  auto ds1603l_metadata = std::make_shared<SKMetadata>("mm", "Water level in mm");
+  auto ds1603l_sk_output = std::make_shared<SKOutput<uint16_t>>(
+      "sensors.water_level",               // Signal K path
+      "/Sensors/Water Level",              // configuration path, used in the
+                                           // web UI and for storing the
+                                           // configuration
+      ds1603l_metadata
+  );  
+  ConfigItem(ds1603l_sk_output)
+      ->set_title("Water Level SK Output Path")
+      ->set_description("The SK path to publish the water level")
+      ->set_sort_order(100);
+  ds1603l_sensor->connect_to(ds1603l_sk_output);
+  
 
-  // The "Signal K path" identifies this sensor to the Signal K server. Leaving
-  // this blank would indicate this particular sensor (or transform) does not
-  // broadcast Signal K data.
-  // To find valid Signal K Paths that fits your need you look at this link:
-  // https://signalk.org/specification/1.4.0/doc/vesselsBranch.html
-  //const char *sk_path = "tanks.freshWater.port.currentLevel";
-  //const char *sk_path = "tanks.freshWater.starbord.currentLevel";
-  const char *sk_path = "tanks.fuel.daytank.currentLevel";
+      
+  while (true) {
+    loop();
+  }
+}
 
-
-  // The "Configuration path" is combined with "/config" to formulate a URL
-  // used by the RESTful API for retrieving or setting configuration data.
-  // It is ALSO used to specify a path to the SPIFFS file system
-  // where configuration data is saved on the MCU board. It should
-  // ALWAYS start with a forward slash if specified. If left blank,
-  // that indicates this sensor or transform does not have any
-  // configuration to save, or that you're not interested in doing
-  // run-time configuration.
-
-  const char *ultrasonic_in_config_path =
-      "/freshWaterTank_starboard/ultrasonic_in";
-  const char *linear_config_path = "/freshWaterTank_starboard/linear";
-  const char *ultrasonic_ave_samples = "/freshWaterTank_starboard/samples";
-
-  // Create a sensor that is the source of our data, that will be read every
-  // readDelay ms. It is an ultrasonic distance sensor that sends out an
-  // acoustical pulse in response to a 100 micro-sec trigger pulse from the ESP.
-  // The return acoustical pulse width can be converted to a distance by the
-  // formula 2*distance = pulse_width/speed_of_sound With pulse_width in
-  // micro-sec and distance in cm, 2*speed_of_sound = 58 The sensor is mounted
-  // at the top of a water tank that is 25 cm deep.
-  uint read_delay = 1000;
-
-  auto *ultrasonic_sensor = new UltrasonicLevel(
-      TX_PIN, RX_PIN, read_delay, ultrasonic_in_config_path);
-
-
-
-// see: https://github.com/SignalK/SensESP/wiki/Using-AnalogInput-to-Calculate-a-Tank-Level
-
-// without offset 
-//const float = empty_value = 0
-// full_value = 200 
-// range = full_value - empty_value = 200
-// divisor = range / 100 (200 / 100 = 2)
-// multiplier = 1 / divisor (1 / 2 = 0.5)
-
-
-// with offset 
-
-  const float empty_value = 0; // in mm 
-  const float full_value = 200; // in mm  
-  const float range = full_value - empty_value;
-  const float divisor = range / 100.0;
-  const float multiplier = 1.0 / divisor; //  (1 / 4.5 = 0.0222222)
-  const float offset = 100.0 - full_value * multiplier; // (100 - (500 x 0.0222222) = 38.8889)
-
-// Now, you add Linear to your main.cpp with your calculated multiplier and offset values:
-
-  float scale = 1.0;
-
-  // Wire up the output of the analog input to the Linear transform,
-  // and then output the results to the Signal K server.
-  ultrasonic_sensor
-      ->connect_to(new Linear(multiplier, offset, linear_config_path))
-      ->connect_to(new MovingAverage(10, scale, ultrasonic_ave_samples))
-      ->connect_to(new SKOutputNumber(sk_path));
-
-  // Start the SensESP application running
-  sensesp_app->enable();
-});
+void loop() { event_loop()->tick(); }
