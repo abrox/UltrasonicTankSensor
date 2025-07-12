@@ -9,6 +9,7 @@
 #include "sensesp/signalk/signalk_output.h"
 #include "sensesp/system/lambda_consumer.h"
 #include "sensesp_app_builder.h"
+#include "sensesp/ui/ui_controls.h"
 
 #include "DS1603L.h"
 
@@ -16,6 +17,18 @@ using namespace sensesp;
 
 // The setup function performs one-time application initialization.
 // Use the global Serial2 object provided by the ESP32 Arduino core
+
+
+// Tank dimension configuration parameters
+// Create config paths as String objects (required by constructor)
+// Declare variables to hold the values
+float tank_length_value = 5000.0;
+float chamferHeight_value = 3000.0; 
+float tank_height_value = 2000.0;
+
+String tank_length_path = "/Tank/Length";
+String chamferHeight_path = "/Tank/ChamferHeight";
+String tank_height_path = "/Tank/Height";
 
 
 HardwareSerial sensorSerial(2);  // Use Serial2 for the sensor connection.
@@ -30,7 +43,7 @@ uint read_level_callback() {
   }
   // Log the reading for debugging purposes.
   ESP_LOGD("DS1603L", "got: %d mm statU: %d", level,sensor.getStatus());
-  ESP_LOGD ("DS1603L", "Buffer: 0x%X", sensor.serialData);
+
   
   return level;
 }
@@ -66,11 +79,32 @@ void setup() {
                                            // web UI and for storing the
                                            // configuration
       ds1603l_metadata
-  );  
+  );
+
+  auto tank_length = std::make_shared<NumberConfig> (tank_length_value, tank_length_path);
+  auto tank_height = std::make_shared<NumberConfig> (tank_height_value, tank_height_path);
+  auto chamferHeight = std::make_shared<NumberConfig> (chamferHeight_value, chamferHeight_path);
+
+
   ConfigItem(ds1603l_sk_output)
       ->set_title("Water Level SK Output Path")
       ->set_description("The SK path to publish the water level")
       ->set_sort_order(100);
+
+  ConfigItem(tank_length)
+      ->set_title("Tank Length")
+      ->set_description("Length of the tank in millimeters")
+      ->set_sort_order(10);
+  
+  ConfigItem(tank_height)
+      ->set_title("Tank Height")
+      ->set_description("Height of the tank in millimeters")
+      ->set_sort_order(20);
+  ConfigItem(chamferHeight)
+      ->set_title("Chamfer Height")
+      ->set_description("Height of the chamfer in millimeters")
+      ->set_sort_order(30);
+
   ds1603l_sensor->connect_to(ds1603l_sk_output);
   
 
