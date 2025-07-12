@@ -9,17 +9,11 @@ void DS1603L::begin() {                                         // Initialisatio
   sensorStatus = DS1603L_NO_SENSOR_DETECTED;
   lastReadingTime = 0;
   serialData = 0;
-  raw =0;
-  count=0;
-  count2=0;
 }
 
 uint16_t DS1603L::readSensor() {
-  count2++;
   while (sensorSerial->available()) {                           // There is data in the buffer, process it.
     uint8_t serialByte = sensorSerial->read();  
-    raw =   serialByte;             // Read a byte.
-    count++;                     // Increment the byte counter.
     serialData = (serialData << 8) | serialByte;                // Use an unsigned long as convenient 4-byte rolling buffer.
 
     // Check whether we have a complete set of data: this should be the case if the high byte = 255.

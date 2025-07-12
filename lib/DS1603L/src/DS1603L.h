@@ -19,12 +19,10 @@ class DS1603L {
     void begin();                                               // Initialisation.
     uint16_t readSensor();                                      // Get the latest data from the Serial buffer and process it.
     uint8_t getStatus();                                        // Return the status of the sensor.
-    uint8_t raw;
-    uint8_t count; 
-    uint8_t count2;                                            // Count the number of bytes read from the sensor.
+    uint32_t getSerialData() { return serialData; }             // Return the latest serial data received from the sensor.
 
 
- // private:
+  private:
     Stream *sensorSerial;                                       // The sensor connection - a Stream object.
     uint8_t sensorStatus;                                       // The current status of the sensor.
     uint32_t serialData;                                        // A 4-byte buffer to store the latest transmission data.
