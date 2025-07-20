@@ -8,6 +8,7 @@
 #include "sensesp/sensors/sensor.h"
 #include "sensesp/signalk/signalk_output.h"
 #include "sensesp/system/lambda_consumer.h"
+#include "sensesp/transforms/lambda_transform.h"
 #include "sensesp_app_builder.h"
 #include "sensesp/ui/ui_controls.h"
 
@@ -22,9 +23,9 @@ using namespace sensesp;
 // Tank dimension configuration parameters
 // Create config paths as String objects (required by constructor)
 // Declare variables to hold the values
-float tank_length_value = 5000.0;
+float tank_length_value = 1.0;
 float chamferHeight_value = 3000.0; 
-float tank_height_value = 2000.0;
+float tank_height_value = 70.0;
 
 String tank_length_path = "/Tank/Length";
 String chamferHeight_path = "/Tank/ChamferHeight";
@@ -108,7 +109,54 @@ void setup() {
   ds1603l_sensor->connect_to(ds1603l_sk_output);
   
 
-      
+    // Transform the raw mm level into % full
+  auto level_to_percent = std::make_shared<LambdaTransform<uint16_t, float>>(
+      [tank_length, tank_height, chamferHeight](uint16_t level_mm) -> float {
+        // Get current config values
+        float length = tank_length->get_value();
+        float height = tank_height->get_value();
+        float chamfer = chamferHeight->get_value();
+        float level = (float) level_mm;
+
+        // Sanity check and clamp
+        if (level < 0) level = 0;
+        if (level > height) level = height;
+
+        // Total cross-sectional area (width cancels out)
+        float full_area = length * height - 0.5f * length * chamfer;
+        float current_area;
+
+        if (level <= chamfer) {
+          current_area = (length / (2.0f * chamfer)) * level * level;
+        } else {
+          float chamfer_area = 0.5f * length * chamfer;
+          float rectangle_area = length * (level - chamfer);
+          current_area = chamfer_area + rectangle_area;
+        }
+
+        float percent = (current_area / full_area) * 100.0f;
+        if (percent > 100.0f) percent = 100.0f;
+        if (percent < 0.0f) percent = 0.0f;
+
+        return percent;
+      }
+  );
+
+  auto fill_percent_metadata = std::make_shared<SKMetadata>("%", "Tank fill percentage");
+  auto fill_percent_output = std::make_shared<SKOutput<float>>(
+      "sensors.water_fill_percent",
+      "/Sensors/Water Fill Percent",
+      fill_percent_metadata
+  );
+
+  ConfigItem(fill_percent_output)
+      ->set_title("Water Tank Fill % Output Path")
+      ->set_description("The SK path to publish water tank fill %")
+      ->set_sort_order(110);
+
+  // Connect sensor -> transform -> SK output
+  ds1603l_sensor->connect_to(level_to_percent)->connect_to(fill_percent_output);
+    
   while (true) {
     loop();
   }
