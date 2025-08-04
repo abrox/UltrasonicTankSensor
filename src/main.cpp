@@ -13,6 +13,8 @@
 #include "sensesp/ui/ui_controls.h"
 
 #include "DS1603L.h"
+#include <display.h>
+#include <arduino-timer.h>
 
 using namespace sensesp;
 
@@ -86,6 +88,19 @@ void setup() {
   auto tank_height = std::make_shared<NumberConfig> (tank_height_value, tank_height_path);
   auto chamferHeight = std::make_shared<NumberConfig> (chamferHeight_value, chamferHeight_path);
 
+  // Create  display object
+  auto display = std::make_shared<Display>();
+
+  // Create timer with shared_ptr as template parameter
+  Timer<16, millis, std::shared_ptr<Display>> timer;
+
+  // Update display every 1000ms using shared_ptr
+    timer.every(1000, [](std::shared_ptr<Display> disp) -> bool {
+        disp->updateDisplay();
+        return true; // Keep repeating
+    }, display);
+
+ 
 
   ConfigItem(ds1603l_sk_output)
       ->set_title("Water Level SK Output Path")
@@ -111,7 +126,7 @@ void setup() {
 
     // Transform the raw mm level into % full
   auto level_to_percent = std::make_shared<LambdaTransform<uint16_t, float>>(
-      [tank_length, tank_height, chamferHeight](uint16_t level_mm) -> float {
+      [tank_length, tank_height, chamferHeight, display](uint16_t level_mm) -> float {
         // Get current config values
         float length = tank_length->get_value();
         float height = tank_height->get_value();
@@ -136,7 +151,11 @@ void setup() {
 
         float percent = (current_area / full_area) * 100.0f;
         if (percent > 100.0f) percent = 100.0f;
-        if (percent < 0.0f) percent = 0.0f;
+        if (percent <= 0.0f) percent = 0.0f;
+
+        // Update the display with the new level and percent
+        display->updateLevel(level_mm);
+        display->updatePercent(percent);
 
         return percent;
       }
@@ -156,9 +175,12 @@ void setup() {
 
   // Connect sensor -> transform -> SK output
   ds1603l_sensor->connect_to(level_to_percent)->connect_to(fill_percent_output);
-    
+  
+
+
   while (true) {
     loop();
+    timer.tick();  // Call the timer tick function to process any scheduled tasks
   }
 }
 
