@@ -14,6 +14,7 @@
 
 #include "DS1603L.h"
 #include <display.h>
+#include <control_button.h>
 #include <arduino-timer.h>
 
 using namespace sensesp;
@@ -100,7 +101,9 @@ void setup() {
         return true; // Keep repeating
     }, display);
 
- 
+  // Create a control button on pin 15
+  auto control_button = std::make_shared<ControlButton>(15);
+  //control_button->begin();
 
   ConfigItem(ds1603l_sk_output)
       ->set_title("Water Level SK Output Path")
