@@ -105,6 +105,17 @@ void setup() {
   auto control_button = std::make_shared<ControlButton>(15);
   //control_button->begin();
 
+  // Set up button callbacks
+control_button->setShortPressCallback([display]() {
+    ESP_LOGI("Main", "Switching display ON");
+    display->switchOnDisplay();
+});
+
+control_button->setLongPressCallback([display]() {
+    ESP_LOGI("Main", "Switching display OFF");
+    display->switchOffDisplay();
+});
+
   ConfigItem(ds1603l_sk_output)
       ->set_title("Water Level SK Output Path")
       ->set_description("The SK path to publish the water level")
